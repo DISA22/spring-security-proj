@@ -1,0 +1,9 @@
+spring:
+ application:
+   name: demo
+
+app:
+  jwt:
+    secret: "my-super-puper-dlinniy-secret-slovo-hahahahahahah"
+    expiration-access: 3600
+    expiration-refresh: 86400
