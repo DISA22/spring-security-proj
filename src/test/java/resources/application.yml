@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/demo}
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+app:
+  jwt:
+    secret: "my-super-juper-dlinniy-secret-slovo-ha-ha-ha-ha-ha-ha"
+    expiration-access: 36000
+    expiration-refresh: 86400
