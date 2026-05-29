@@ -2,6 +2,7 @@ package org.example.service;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import lombok.RequiredArgsConstructor;
 import org.example.config.JwtProperties;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -12,17 +13,16 @@ import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
+@RequiredArgsConstructor
 public class JwtService {
     private final JwtProperties jwtProperties;
-
+    private final TokenBlackListService tokenBlackListService;
     private final SecretKey secretKey;
 
-    public JwtService(JwtProperties jwtProperties, SecretKey secretKey) {
-        this.jwtProperties = jwtProperties;
-        this.secretKey = secretKey;
-    }
+    private final String TOKEN_TYPE_CLAIM = "type";
 
     public String generateAccessToken(UserDetails userDetails) {
         List<String> roles = userDetails.getAuthorities()
@@ -34,8 +34,9 @@ public class JwtService {
         Date expireAt = new Date(now.getTime() + jwtProperties.expirationAccess());
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(userDetails.getUsername())
-                .claims(Map.of("roles", roles))
+                .claims(Map.of("roles", roles, TOKEN_TYPE_CLAIM, TokenTypes.ACCESS))
                 .issuedAt(now)
                 .expiration(expireAt)
                 .signWith(secretKey)
@@ -51,9 +52,26 @@ public class JwtService {
         return Jwts.builder()
                 .subject(userDetails.getUsername())
                 .issuedAt(now)
+                .claims(Map.of(TOKEN_TYPE_CLAIM, TokenTypes.REFRESH))
                 .expiration(expireAt)
                 .signWith(secretKey)
                 .compact();
+
+    }
+
+    public void invalidateToken(String token) {
+        Claims claims = extractAllClaims(token);
+
+        tokenBlackListService.blacklist(claims.getId(), claims.getExpiration());
+    }
+
+    public boolean isAccessTokenValid(String token, UserDetails userDetails) {
+        return isValid(token, userDetails, TokenTypes.ACCESS);
+
+    }
+
+    public boolean isRefreshTokenValid(String token, UserDetails userDetails) {
+        return isValid(token, userDetails, TokenTypes.REFRESH);
 
     }
 
@@ -63,10 +81,14 @@ public class JwtService {
         return expiration.before(new Date());
     }
 
-    public boolean isValid(String token, UserDetails userDetails) {
+    public boolean isValid(String token, UserDetails userDetails, TokenTypes tokenTypes) {
+        Claims claims = extractAllClaims(token);
         String userName = extractUsername(token);
 
-        return userName.equals(userDetails.getUsername()) && !isTokenExpired(token);
+        return userName.equals(userDetails.getUsername())
+               && !isTokenExpired(token)
+               && tokenTypes.name().equals(claims.get(TOKEN_TYPE_CLAIM, String.class))
+               && !tokenBlackListService.isBlackListed(claims.getId());
     }
 
     public String extractUsername(String token) {
@@ -76,7 +98,7 @@ public class JwtService {
     public List<String> extractRoles(String token) {
         Object roles = extractAllClaims(token).get("roles");
 
-        if (! (roles instanceof List<?>)) return List.of();
+        if (!(roles instanceof List<?>)) return List.of();
 
         return ((List<?>) roles)
                 .stream().map(String::valueOf).toList();
@@ -88,5 +110,10 @@ public class JwtService {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+    }
+
+    private enum TokenTypes {
+        ACCESS,
+        REFRESH;
     }
 }
